@@ -1,0 +1,46 @@
+name: Desktop verification
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  core-media:
+    name: FFmpeg integration (Linux headless)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: cargo test --locked --manifest-path crates/editor-core/Cargo.toml
+      - run: cargo test --locked --manifest-path crates/editor-core/Cargo.toml -- --ignored
+  desktop:
+    name: ${{ matrix.os }} • build and tests
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run icons
+      - run: cargo test --locked --manifest-path crates/editor-core/Cargo.toml
+      - run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - run: npm run desktop:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: samith-desktop-${{ matrix.os }}
+          path: apps/desktop/src-tauri/target/release/bundle/**
+          if-no-files-found: error
