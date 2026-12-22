@@ -231,3 +231,14 @@ export function projectSrt(p: Project): string {
   }
   return blocks.join("\n");
 }
+
+export function duplicateClip(p: Project, id: string): Project {
+  const clip = p.clips.find((c) => c.id === id);
+  if (!clip) return p;
+  const copy: Clip = {
+    ...clip,
+    id: newId(),
+    captions: clip.captions.map((caption) => ({ ...caption, id: newId() })),
+  };
+  return replaceClip(p, id, [clip, copy]);
+}
