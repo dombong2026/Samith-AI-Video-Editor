@@ -1,0 +1,17 @@
+node_modules/
+dist/
+target/
+.DS_Store
+*.log
+*.samith.json
+*.mp4
+*.mov
+*.wav
+*.srt
+*.bin
+*.gguf
+apps/desktop/src-tauri/icons/*
+!apps/desktop/src-tauri/icons/source.svg
+!crates/editor-core/Cargo.lock
+!apps/desktop/src-tauri/Cargo.lock
+apps/desktop/src-tauri/gen/

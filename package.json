@@ -1,0 +1,18 @@
+{
+  "name": "samith-ai-video-editor",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Offline-first AI video editor by Ton Samith",
+  "author": "Ton Samith <https://tonsamith.com>",
+  "license": "Apache-2.0",
+  "workspaces": ["apps/desktop"],
+  "scripts": {
+    "dev": "npm run tauri:dev -w @samith/desktop",
+    "build": "npm run build -w @samith/desktop",
+    "desktop:build": "npm run tauri:build -w @samith/desktop",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "icons": "npm run icons -w @samith/desktop"
+  },
+  "engines": {"node": ">=22.13"}
+}
