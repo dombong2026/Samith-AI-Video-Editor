@@ -8,6 +8,7 @@ import {
   splitAt,
   trimClip,
   moveClip,
+  duplicateClip,
   removeSilence,
   splitScenes,
   parseSrt,
@@ -108,4 +109,19 @@ test("project captions use global timeline offsets", () => {
     captions: [{ id: "next", startMs: 0, endMs: 1000, text: "Next" }],
   });
   assert.match(projectSrt(p), /00:00:10,000 --> 00:00:11,000\nNext/);
+});
+
+test("duplicate inserts an independent clip with fresh caption IDs", () => {
+  const p = sample();
+  const q = duplicateClip(p, p.clips[0].id);
+  assert.equal(p.clips.length, 1);
+  assert.equal(q.clips.length, 2);
+  assert.equal(totalMs(q), 20000);
+  assert.equal(q.media, p.media);
+  const [original, copy] = q.clips;
+  assert.notEqual(copy.id, original.id);
+  assert.notEqual(copy.captions[0].id, original.captions[0].id);
+  assert.deepEqual({...copy, id: original.id, captions: copy.captions.map((c, i) => ({...c, id: original.captions[i].id}))}, original);
+  assert.notEqual(copy.captions[0], original.captions[0]);
+  assert.equal(duplicateClip(p, "missing"), p);
 });
