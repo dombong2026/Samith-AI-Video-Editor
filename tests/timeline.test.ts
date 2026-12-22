@@ -9,6 +9,7 @@ import {
   trimClip,
   moveClip,
   duplicateClip,
+  pasteClip, extendClip, canJoin, joinWithNext, smartEdit,
   removeSilence,
   splitScenes,
   parseSrt,
@@ -124,4 +125,59 @@ test("duplicate inserts an independent clip with fresh caption IDs", () => {
   assert.deepEqual({...copy, id: original.id, captions: copy.captions.map((c, i) => ({...c, id: original.captions[i].id}))}, original);
   assert.notEqual(copy.captions[0], original.captions[0]);
   assert.equal(duplicateClip(p, "missing"), p);
+});
+
+
+test("paste inserts a fresh copy after the selected clip", () => {
+  const p = sample();
+  const q = pasteClip(p, p.clips[0], p.clips[0].id);
+  assert.equal(q.clips.length, 2);
+  assert.equal(q.clips[1].mediaId, p.clips[0].mediaId);
+  assert.notEqual(q.clips[1].id, p.clips[0].id);
+  assert.notEqual(q.clips[1].captions[0].id, p.clips[0].captions[0].id);
+  assert.equal(pasteClip(emptyProject(), p.clips[0], null).clips.length, 0);
+});
+
+test("extend restores the remaining source without moving captions", () => {
+  const p = sample();
+  const q = trimClip(p, p.clips[0].id, 2000, 5000);
+  const r = extendClip(q, q.clips[0].id);
+  assert.equal(r.clips[0].startMs, 2000);
+  assert.equal(r.clips[0].durationMs, 8000);
+  assert.deepEqual(r.clips[0].captions, q.clips[0].captions);
+});
+
+test("join only compatible contiguous segments and rebase captions", () => {
+  const p = sample();
+  const q = splitAt(p, p.clips[0].id, 2500);
+  assert.equal(canJoin(q, q.clips[0].id), true);
+  const r = joinWithNext(q, q.clips[0].id);
+  assert.equal(r.clips.length, 1);
+  assert.equal(totalMs(r), 10000);
+  assert.equal(r.clips[0].captions[1].startMs, 2500);
+  assert.equal(r.clips[0].captions[1].endMs, 4000);
+  q.clips[1].effect = "warm";
+  assert.equal(canJoin(q, q.clips[0].id), false);
+  assert.equal(joinWithNext(q, q.clips[0].id), q);
+});
+
+test("smart edit removes silence and translates scene points into retained source intervals", () => {
+  const p = sample();
+  p.clips[0].effect = "vivid";
+  const q = smartEdit(p, p.clips[0].id, [{startMs: 2000, endMs: 4000}], [1000, 3000, 7000]);
+  assert.deepEqual(q.clips.map(c => [c.startMs, c.durationMs]), [[0,1000],[1000,1000],[4000,3000],[7000,3000]]);
+  assert.equal(totalMs(q), 8000);
+  assert.ok(q.clips.every(c => c.effect === "vivid"));
+  assert.equal(p.clips.length, 1);
+});
+
+test("smart edit preserves fully silent clips and returns unchanged when no cuts", () => {
+  const p = sample();
+  assert.equal(smartEdit(p, p.clips[0].id, [{startMs: 0, endMs: 10000}], []), p);
+  assert.equal(smartEdit(p, p.clips[0].id, [], []), p);
+});
+
+test("smart edit refuses proposals exceeding the export input limit", () => {
+  const p = sample();
+  assert.throws(() => smartEdit(p, p.clips[0].id, [], Array.from({length: 40}, (_, i) => (i + 1) * 200)), /32-clip/);
 });

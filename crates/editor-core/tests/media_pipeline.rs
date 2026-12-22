@@ -59,6 +59,7 @@ fn real_media_pipeline() {
         start_ms: 500,
         duration_ms: 1000,
         volume: 0.5,
+        effect: samith_editor_core::model::Effect::Monochrome,
         captions: vec![Caption {
             id: "sub".into(),
             start_ms: 0,
@@ -72,6 +73,7 @@ fn real_media_pipeline() {
         start_ms: 0,
         duration_ms: 1000,
         volume: 1.0,
+        effect: Default::default(),
         captions: vec![],
     };
     let silences = engine::silence(&m1, &c1).unwrap();

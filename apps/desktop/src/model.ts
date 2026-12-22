@@ -13,12 +13,14 @@ export type Caption = {
   endMs: number;
   text: string;
 };
+export type Effect = "none" | "monochrome" | "vivid" | "warm";
 export type Clip = {
   id: string;
   mediaId: string;
   startMs: number;
   durationMs: number;
   volume: number;
+  effect?: Effect;
   captions: Caption[];
 };
 export type Ratio = "16:9" | "9:16" | "1:1" | "4:5" | "19:6";
@@ -147,6 +149,7 @@ export function removeSilence(
     }))
     .filter((x) => x.endMs > x.startMs)
     .sort((a, b) => a.startMs - b.startMs);
+  if (!intervals.length) return p;
   const kept: Clip[] = [];
   let cursor = 0;
   for (const s of intervals) {
@@ -163,6 +166,7 @@ export function splitScenes(p: Project, id: string, points: number[]): Project {
   const cuts = Array.from(new Set(points.map(Math.round)))
     .filter((x) => Number.isFinite(x) && x >= 100 && x <= c.durationMs - 100)
     .sort((a, b) => a - b);
+  if (!cuts.length) return p;
   const clips: Clip[] = [];
   let last = 0;
   for (const x of cuts) {
@@ -241,4 +245,53 @@ export function duplicateClip(p: Project, id: string): Project {
     captions: clip.captions.map((caption) => ({ ...caption, id: newId() })),
   };
   return replaceClip(p, id, [clip, copy]);
+}
+
+
+// Clipboard entries are immutable snapshots; pasted clips and their captions get new IDs.
+export function pasteClip(p: Project, copied: Clip, after: string | null): Project {
+  if (!p.media.some((m) => m.id === copied.mediaId)) return p;
+  const copy = { ...copied, id: newId(), captions: copied.captions.map(c => ({ ...c, id: newId() })) };
+  const index = p.clips.findIndex(c => c.id === after);
+  const clips = [...p.clips];
+  clips.splice(index < 0 ? clips.length : index + 1, 0, copy);
+  return { ...p, clips };
+}
+export function extendClip(p: Project, id: string): Project {
+  const c = p.clips.find(c => c.id === id);
+  const m = p.media.find(m => m.id === c?.mediaId);
+  if (!c || !m || c.startMs + c.durationMs >= m.durationMs) return p;
+  return replaceClip(p, id, [{ ...c, durationMs: m.durationMs - c.startMs }]);
+}
+export function canJoin(p: Project, id: string): boolean {
+  const i = p.clips.findIndex(c => c.id === id);
+  const a = p.clips[i], b = p.clips[i + 1];
+  return !!a && !!b && a.mediaId === b.mediaId && a.startMs + a.durationMs === b.startMs &&
+    a.volume === b.volume && (a.effect ?? "none") === (b.effect ?? "none") &&
+    a.captions.length + b.captions.length <= 5000;
+}
+export function joinWithNext(p: Project, id: string): Project {
+  if (!canJoin(p, id)) return p;
+  const index = p.clips.findIndex(c => c.id === id);
+  const a = p.clips[index], b = p.clips[index + 1];
+  const joined = { ...a, durationMs: a.durationMs + b.durationMs,
+    captions: [...a.captions, ...b.captions.map(c => ({ ...c, startMs: c.startMs + a.durationMs, endMs: c.endMs + a.durationMs }))] };
+  return { ...p, clips: [...p.clips.slice(0, index), joined, ...p.clips.slice(index + 2)] };
+}
+
+// Silence/scene detection is local heuristic analysis. Build a non-destructive edit proposal.
+export function smartEdit(p: Project, id: string, silences: Interval[], scenes: number[]): Project {
+  const source = p.clips.find(c => c.id === id);
+  if (!source) return p;
+  let reduced = silences.length ? removeSilence(p, id, silences) : p;
+  // Never remove the entire selected clip automatically.
+  if (!reduced.clips.some(c => c.id === id || !p.clips.includes(c))) reduced = p;
+  const retained = reduced.clips.filter(c => c.id === id || !p.clips.includes(c));
+  for (const c of retained) {
+    const offset = c.startMs - source.startMs;
+    const cuts = scenes.map(x => x - offset).filter(x => x >= 100 && x <= c.durationMs - 100);
+    if (cuts.length) reduced = splitScenes(reduced, c.id, cuts);
+  }
+  if (reduced.clips.length > 32) throw new Error("Smart edit would exceed the 32-clip export limit. Analyze a shorter section.");
+  return reduced;
 }

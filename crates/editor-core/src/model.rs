@@ -21,6 +21,15 @@ pub struct Caption {
     pub end_ms: u64,
     pub text: String,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Effect {
+    #[default]
+    None,
+    Monochrome,
+    Vivid,
+    Warm,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Clip {
@@ -29,6 +38,8 @@ pub struct Clip {
     pub start_ms: u64,
     pub duration_ms: u64,
     pub volume: f64,
+    #[serde(default)]
+    pub effect: Effect,
     pub captions: Vec<Caption>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -171,4 +182,18 @@ pub fn srt(project: &Project) -> String {
         offset += clip.duration_ms;
     }
     result
+}
+
+#[cfg(test)]
+mod effect_tests {
+    use super::*;
+    #[test]
+    fn existing_clip_json_defaults_to_original_effect() {
+        let clip: Clip = serde_json::from_str(r#"{"id":"c","mediaId":"m","startMs":0,"durationMs":1000,"volume":1,"captions":[]}"#).unwrap();
+        assert_eq!(clip.effect, Effect::None);
+        let mut edited = clip;
+        edited.effect = Effect::Warm;
+        let encoded = serde_json::to_string(&edited).unwrap();
+        assert!(encoded.contains(r#""effect":"warm""#));
+    }
 }

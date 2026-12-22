@@ -62,10 +62,32 @@ pub fn executable(name: &str) -> PathBuf {
         return PathBuf::from(path);
     }
     #[cfg(target_os = "macos")]
-    for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+    for dir in [
+        "/opt/homebrew/opt/ffmpeg-full/bin",
+        "/usr/local/opt/ffmpeg-full/bin",
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+    ] {
         let p = Path::new(dir).join(name);
         if p.is_file() {
             return p;
+        }
+    }
+    #[cfg(windows)]
+    {
+        let filename = format!("{name}.exe");
+        let dirs = [
+            ("LOCALAPPDATA", "Microsoft\\WinGet\\Links"),
+            ("LOCALAPPDATA", "Microsoft\\WindowsApps"),
+            ("ProgramFiles", "WinGet\\Links"),
+        ];
+        for (var, dir) in dirs {
+            if let Some(root) = std::env::var_os(var) {
+                let p = PathBuf::from(root).join(dir).join(&filename);
+                if p.is_file() {
+                    return p;
+                }
+            }
         }
     }
     PathBuf::from(name)

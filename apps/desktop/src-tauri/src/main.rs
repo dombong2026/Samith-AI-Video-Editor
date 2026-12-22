@@ -77,37 +77,67 @@ struct ToolStatus {
     ffmpeg: bool,
     ffprobe: bool,
     encoder: bool,
+    aac: bool,
+    subtitles: bool,
+}
+fn tool_output(name: &str, arg: &str) -> Option<String> {
+    let output = media::command(media::executable(name)).arg(arg).output().ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+fn listed(output: &Option<String>, name: &str) -> bool {
+    output.as_ref().is_some_and(|s| s.split_whitespace().any(|x| x == name))
+}
+fn tool_status() -> ToolStatus {
+    let encoders = tool_output("ffmpeg", "-encoders");
+    let filters = tool_output("ffmpeg", "-filters");
+    ToolStatus {
+        ffmpeg: tool_output("ffmpeg", "-version").is_some(),
+        ffprobe: tool_output("ffprobe", "-version").is_some(),
+        encoder: listed(&encoders, "libx264"),
+        aac: listed(&encoders, "aac"),
+        subtitles: listed(&filters, "subtitles"),
+    }
 }
 #[tauri::command]
 async fn check_tools() -> Result<ToolStatus> {
+    background(|| Ok(tool_status())).await
+}
+// Explicit user-triggered installation via an existing platform package manager.
+// Fixed arguments only: do not download or run arbitrary shell scripts.
+#[tauri::command]
+async fn install_tools() -> Result<ToolStatus> {
     background(|| {
-        let ffmpeg = media::command(media::executable("ffmpeg"))
-            .arg("-version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-        let ffprobe = media::command(media::executable("ffprobe"))
-            .arg("-version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-        let encoder = media::command(media::executable("ffmpeg"))
-            .arg("-encoders")
-            .output()
-            .map(|o| {
-                o.status.success()
-                    && String::from_utf8_lossy(&o.stdout)
-                        .split_whitespace()
-                        .any(|x| x == "libx264")
-            })
-            .unwrap_or(false);
-        Ok(ToolStatus {
-            ffmpeg,
-            ffprobe,
-            encoder,
-        })
-    })
-    .await
+        let current = tool_status();
+        if current.ffmpeg && current.ffprobe && current.encoder && current.aac && current.subtitles {
+            return Ok(current);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let brew = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+                .into_iter().find(|p| Path::new(p).is_file())
+                .ok_or("Homebrew is required. Install it from https://brew.sh, then click Install engine again.")?;
+            let mut cmd = media::command(brew);
+            cmd.args(["install", "ffmpeg-full"]);
+            media::execute(cmd, "Homebrew FFmpeg installation")?;
+        }
+        #[cfg(windows)]
+        {
+            let mut cmd = media::command(media::executable("winget"));
+            cmd.arg("--version");
+            if !cmd.output().is_ok_and(|o| o.status.success()) {
+                return Err("WinGet is required. Install or update App Installer from Microsoft Store, then click Install engine again.".into());
+            }
+            let mut cmd = media::command(media::executable("winget"));
+            cmd.args(["install", "--id", "Gyan.FFmpeg", "--exact", "--source", "winget",
+                      "--scope", "user", "--accept-package-agreements",
+                      "--accept-source-agreements", "--disable-interactivity"]);
+            media::execute(cmd, "WinGet FFmpeg installation")?;
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        return Err("Install FFmpeg using your system package manager, then check again.".into());
+        #[cfg(any(target_os = "macos", windows))]
+        Ok(tool_status())
+    }).await
 }
 #[tauri::command]
 async fn create_proxy(app: AppHandle, media: Media) -> Result<String> {
@@ -149,6 +179,7 @@ fn main() {
             export_video,
             export_srt,
             check_tools,
+            install_tools,
             create_proxy,
             detect_silence,
             detect_scenes,

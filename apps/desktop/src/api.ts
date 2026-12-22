@@ -69,10 +69,11 @@ export async function exportSrt(project: Project): Promise<string | null> {
   await invoke("export_srt", { project, path });
   return path;
 }
-export const checkTools = () =>
-  invoke<{ ffmpeg: boolean; ffprobe: boolean; encoder: boolean }>(
-    "check_tools",
-  );
+export type ToolStatus = {
+  ffmpeg: boolean; ffprobe: boolean; encoder: boolean; aac: boolean; subtitles: boolean;
+};
+export const checkTools = () => invoke<ToolStatus>("check_tools");
+export const installTools = () => invoke<ToolStatus>("install_tools");
 export const createProxy = (media: Media) =>
   invoke<string>("create_proxy", { media });
 export const detectSilence = (media: Media, clip: Clip) =>
