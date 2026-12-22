@@ -48,7 +48,7 @@ cargo test --manifest-path crates/editor-core/Cargo.toml -- --ignored
 npm run desktop:build
 ```
 
-Build outputs appear under `apps/desktop/src-tauri/target/release/bundle/`. Windows/macOS build and installer verification are performed by CI; unsigned artifacts may require platform security approval. Do not distribute installers before the license and signing audit is complete.
+Build outputs appear under `apps/desktop/src-tauri/target/release/bundle/`. macOS downloads contain only a verified DMG: do not install an extracted loose .app from GitHub Actions, which does not preserve executable file permissions. Choose the matching Apple Silicon (arm64/aarch64) or Intel (x64/x86_64) disk image. See [macOS signing and troubleshooting](docs/MACOS-DISTRIBUTION.md). Windows/macOS build and installer verification are performed by CI; unsigned artifacts may require platform security approval. Do not distribute installers before the license and signing audit is complete.
 
 ## Quick start
 

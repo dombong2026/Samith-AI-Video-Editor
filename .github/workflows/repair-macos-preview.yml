@@ -1,0 +1,47 @@
+name: Repair macOS v0.0.1 preview installers
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/repair-macos-preview.yml'
+      - 'scripts/repackage-macos-preview.sh'
+      - 'scripts/verify-macos-dmg.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  repair:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+            original_artifact: samith-desktop-macos-15
+          - os: macos-15-intel
+            arch: x86_64
+            original_artifact: samith-desktop-macos-15-intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # Consume only the two immutable artifacts from the previously
+      # successful verification of v0.0.1; do not rebuild or alter editor code.
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.original_artifact }}
+          path: original
+          run-id: 51049838632
+          github-token: ${{ github.token }}
+      - name: Repackage and verify the actual disk image
+        shell: bash
+        run: |
+          shopt -s nullglob
+          dmgs=(original/dmg/*.dmg)
+          test "${#dmgs[@]}" -eq 1
+          mkdir -p repaired
+          bash scripts/repackage-macos-preview.sh "${dmgs[0]}" "repaired/Samith-AI-Video-Editor_0.0.1_preview2_${{ matrix.arch }}.dmg" "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: samith-v0.0.1-preview2-${{ matrix.arch }}-dmg
+          path: repaired/*.dmg
+          if-no-files-found: error
