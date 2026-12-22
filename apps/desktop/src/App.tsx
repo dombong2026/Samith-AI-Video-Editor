@@ -8,6 +8,9 @@ import {
   Scissors,
   Trash2,
   Copy,
+  ClipboardPaste,
+  Link2,
+  Maximize2,
   Undo2,
   Redo2,
   Play,
@@ -38,6 +41,8 @@ import {
   type Caption,
   type Interval,
   type Ratio,
+  type Effect,
+  pasteClip, extendClip, canJoin, joinWithNext, smartEdit,
   PRESETS,
   emptyProject,
   newId,
@@ -56,7 +61,7 @@ import {
   clock,
 } from "./model";
 type Language = "en" | "km";
-type Analysis = { clipId: string; silences?: Interval[]; scenes?: number[] };
+type Analysis = { clipId: string; silences?: Interval[]; scenes?: number[]; proposal?: Project };
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const seconds = (n: number) => Number((n / 1000).toFixed(3));
 export default function App() {
@@ -79,11 +84,12 @@ export default function App() {
   const [panel, setPanel] = useState<"inspector" | "ai" | "settings">(
     "inspector",
   );
-  const [tools, setTools] = useState<{
-    ffmpeg: boolean;
-    ffprobe: boolean;
-    encoder: boolean;
-  } | null>(null);
+  const [tools, setTools] = useState<api.ToolStatus | null>(null);
+  const [clipboard, setClipboard] = useState<Clip | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const engineReady = !!tools && Object.values(tools).every(Boolean);
   const [proxies, setProxies] = useState<Record<string, string>>({}),
     [previewError, setPreviewError] = useState(false);
   const [burn, setBurn] = useState(true),
@@ -134,17 +140,18 @@ export default function App() {
     const v = video.current;
     if (!v) return;
     v.volume = Math.min(1, active?.clip.volume ?? 1);
+    v.muted = muted;
     if (playing) {
-      void v.play().catch(() => setPlaying(false));
+      void v.play().catch(() => { if (video.current === v) setPlaying(false); });
     } else v.pause();
-  }, [playing, active?.clip.id, active?.clip.volume, source]);
+  }, [playing, active?.clip.id, active?.clip.volume, source, muted]);
   useEffect(() => {
     const v = video.current;
     if (!playing && v && active && v.readyState >= 1) {
       const position = (active.clip.startMs + active.relative) / 1000;
-      if (Math.abs(v.currentTime - position) > 0.06) v.currentTime = position;
+      if (Math.abs(v.currentTime - position) > 0.005) v.currentTime = position;
     }
-  }, [head, playing, active?.clip.id]);
+  }, [head, playing, active?.clip.id, active?.clip.startMs, source]);
   useEffect(() => {
     if (!dirty) return;
     const fn = (e: BeforeUnloadEvent) => {
@@ -155,6 +162,11 @@ export default function App() {
     return () => window.removeEventListener("beforeunload", fn);
   }, [dirty]);
   function commit(next: Project, focus?: string | null) {
+    if (next === project) return;
+    if (next.clips.length > 200 || next.media.length > 500 || totalMs(next) > 86400000) {
+      setError(t("projectLimit"));
+      return;
+    }
     setPlaying(false);
     setPast((v) => [...v.slice(-49), project]);
     setFuture([]);
@@ -218,6 +230,7 @@ export default function App() {
     setHead(0);
     setPlaying(false);
     setProxies({});
+    setClipboard(null);
     setError("");
     setAnalysis(null);
   }
@@ -250,6 +263,12 @@ export default function App() {
     });
   const importMedia = () =>
     void run(async () => {
+      const checked = await api.checkTools();
+      setTools(checked);
+      if (!checked.ffprobe) {
+        setPanel("settings");
+        throw new Error(t("importNeedsEngine"));
+      }
       const paths = await api.chooseMedia();
       if (!paths.length) return;
       const imported = [];
@@ -293,6 +312,10 @@ export default function App() {
     if (!duration) return;
     if (head >= duration) {
       setHead(0);
+      const first = project.clips[0];
+      if (video.current && first && active?.clip.id === first.id)
+        video.current.currentTime = first.startMs / 1000;
+      setSelected(first?.id ?? null);
       setPlaying(true);
     } else setPlaying((v) => !v);
   }
@@ -386,8 +409,46 @@ export default function App() {
     void run(async () => {
       setTools(await api.checkTools());
     });
+  const install = () =>
+    void run(async () => {
+      if (!window.confirm(t("confirmInstall"))) return;
+      setInstalling(true);
+      try {
+        const result = await api.installTools();
+        setTools(result);
+        if (!Object.values(result).every(Boolean)) throw new Error(t("engineIncomplete"));
+        setStatus(t("engineReady"));
+      } finally {
+        setInstalling(false);
+        // Refresh after errors or partial installations too.
+        try { setTools(await api.checkTools()); } catch { /* retain last known state */ }
+      }
+    });
+  function paste() {
+    if (!clipboard) return;
+    const next = pasteClip(project, clipboard, selected);
+    if (next === project) return;
+    const index = project.clips.findIndex(c => c.id === selected);
+    const added = next.clips[index < 0 ? next.clips.length - 1 : index + 1];
+    commit(next, added.id);
+    setHead(clipOffset(next, added.id));
+  }
+  const autoEdit = () => void run(async () => {
+    if (!clip || !media) return;
+    const silences = media.hasAudio ? await api.detectSilence(media, clip) : [];
+    const scenes = await api.detectScenes(media, clip);
+    const proposal = smartEdit(project, clip.id, silences, scenes);
+    setAnalysis({ clipId: clip.id, silences, scenes, proposal });
+    setStatus(proposal === project ? t("noSmartChanges") : t("reviewSmart"));
+  });
   const output = () =>
     void run(async () => {
+      const current = await api.checkTools();
+      setTools(current);
+      if (!current.ffmpeg || !current.ffprobe || !current.encoder || !current.aac || (burn && totalCaptions > 0 && !current.subtitles)) {
+        setPanel("settings");
+        throw new Error(t("engineIncomplete"));
+      }
       const result = await api.exportVideo(project, burn);
       if (result) setStatus(t("exported") + ": " + result);
     });
@@ -560,6 +621,7 @@ export default function App() {
         </select>
       </nav>
       {!api.native && <div className="notice">{t("noNative")}</div>}
+      {error && <div className="error-banner" role="alert"><AlertTriangle size={17} /><span>{error}</span><button onClick={() => setError("")} aria-label={t("dismiss")}>×</button></div>}
       <main className="workspace" inert={busy}>
         <aside className="media-panel panel">
           <div className="panel-heading">
@@ -570,6 +632,11 @@ export default function App() {
             <Upload size={17} />
             {t("import")}
           </button>
+          {tools && !engineReady && <div className="engine-card">
+            <div><AlertTriangle size={16} /><strong>{t("engineSetup")}</strong></div>
+            <small>{t("engineHint")}</small>
+            <button className="primary full" onClick={install}><Download size={15} />{t("installEngine")}</button>
+          </div>}
           <div className="media-grid">
             {project.media.map((m) => (
               <div className="media-card" key={m.id}>
@@ -645,13 +712,15 @@ export default function App() {
                   src={api.previewUrl(source)}
                   preload="metadata"
                   playsInline
+                  style={{ filter: ({ none: "none", monochrome: "grayscale(1)", vivid: "saturate(1.25) contrast(1.06)", warm: "sepia(.14) saturate(1.08)" })[active.clip.effect ?? "none"] }}
                   onLoadedMetadata={() => {
                     const v = video.current;
                     if (v) {
                       v.currentTime =
                         (active.clip.startMs + active.relative) / 1000;
                       v.volume = Math.min(1, active.clip.volume);
-                      if (playing) void v.play().catch(() => setPlaying(false));
+                      v.muted = muted;
+                      if (playing) void v.play().catch(() => { if (video.current === v) setPlaying(false); });
                     }
                   }}
                   onTimeUpdate={onTime}
@@ -668,7 +737,7 @@ export default function App() {
                     <Sparkles size={19} />
                   </div>
                   <strong>{t("noClips")}</strong>
-                  <small>{t("importHint")}</small>
+                  <button className="primary" onClick={importMedia}><Upload size={15} />{t("import")}</button>
                 </div>
               )}
               {previewError && (
@@ -687,6 +756,11 @@ export default function App() {
               )}
             </div>
           </div>
+          <div className="transport-scrub">
+            <input type="range" aria-label={t("scrub")} min={0} max={Math.max(1, duration)} step={1}
+              disabled={!duration} value={Math.min(head, duration)} onChange={e => seek(Number(e.target.value))}
+              style={{ background: `linear-gradient(to right, var(--teal) ${duration ? head / duration * 100 : 0}%, #303846 0%)` }} />
+          </div>
           <div className="transport">
             <span className="timecode">
               {clock(head)} <span>/ {clock(duration)}</span>
@@ -695,6 +769,7 @@ export default function App() {
               <button aria-label={t("startOver")} onClick={() => seek(0)}>
                 <SkipBack size={17} />
               </button>
+              <button title={t("previousFrame")} aria-label={t("previousFrame")} disabled={!duration} onClick={() => seek(head - 1000 / project.fps)}><ChevronLeft size={18} /></button>
               <button
                 className="play"
                 aria-label={t("playback")}
@@ -707,13 +782,15 @@ export default function App() {
                   <Play size={21} fill="currentColor" />
                 )}
               </button>
+              <button title={t("nextFrame")} aria-label={t("nextFrame")} disabled={!duration} onClick={() => seek(head + 1000 / project.fps)}><ChevronRight size={18} /></button>
               <button aria-label={t("end")} onClick={() => seek(duration)}>
                 <SkipForward size={17} />
               </button>
             </div>
-            <button className="proxy-button" disabled={!source} onClick={proxy}>
-              {t("proxy")}
-            </button>
+            <div className="preview-actions">
+              <button aria-label={t("mute")} title={t("mute")} aria-pressed={muted} className={muted ? "is-muted" : ""} disabled={!source} onClick={() => setMuted(v => !v)}><Volume2 size={16}/></button>
+              <button className="proxy-button" disabled={!source || !tools?.encoder} onClick={proxy}>{t("proxy")}</button>
+            </div>
           </div>
         </section>
         <aside className="right-panel panel">
@@ -781,6 +858,19 @@ export default function App() {
                         {t("apply")}
                       </button>
                       <small>{t("trimHint")}</small>
+                    </section>
+                    <section>
+                      <h3>{t("clipActions")}</h3>
+                      <div className="quick-actions">
+                        <button className="secondary" onClick={() => {setClipboard(clip); setStatus(t("copied"));}}><Copy size={15}/>{t("copy")}</button>
+                        <button className="secondary" disabled={!clipboard || project.clips.length >= 200} onClick={paste}><ClipboardPaste size={15}/>{t("paste")}</button>
+                        <button className="secondary" disabled={clip.startMs + clip.durationMs >= media.durationMs} onClick={() => commit(extendClip(project, clip.id), clip.id)}><Maximize2 size={15}/>{t("extend")}</button>
+                        <button className="secondary" disabled={!canJoin(project, clip.id)} title={t("joinHint")} onClick={() => commit(joinWithNext(project, clip.id), clip.id)}><Link2 size={15}/>{t("join")}</button>
+                      </div>
+                      <small>{t("joinHint")}</small>
+                      <label>{t("effect")}<select value={clip.effect ?? "none"} onChange={e => modifyClip({ effect: e.target.value as Effect })}>
+                        {(["none", "monochrome", "vivid", "warm"] as const).map(effect => <option key={effect} value={effect}>{t(effect)}</option>)}
+                      </select></label>
                     </section>
                     <section>
                       <h3>
@@ -879,6 +969,18 @@ export default function App() {
             )}
             {panel === "ai" && (
               <>
+                <section className="smart-section">
+                  <h3><Sparkles size={16}/>{t("smartEdit")}</h3>
+                  <small>{t("smartHint")}</small>
+                  <button disabled={!clip || !tools?.ffmpeg} className="primary full" onClick={autoEdit}><Sparkles size={15}/>{t("analyzeClip")}</button>
+                  {analysis?.proposal && analysis.clipId === clip?.id && <div className="smart-result">
+                    <strong>{t("reviewSmart")}</strong>
+                    <small>{analysis.silences?.length ?? 0} {t("intervals")} · {analysis.scenes?.length ?? 0} {t("points")}</small>
+                    <small>{t("duration")}: {clock(duration)} → {clock(totalMs(analysis.proposal))}</small>
+                    <small>{t("clips")}: {project.clips.length} → {analysis.proposal.clips.length}</small>
+                    <button className="primary full" disabled={analysis.proposal === project} onClick={() => {if (analysis.proposal) commit(analysis.proposal);}}>{t("applySmart")}</button>
+                  </div>}
+                </section>
                 <section>
                   <h3>
                     <Sparkles size={16} />
@@ -999,18 +1101,19 @@ export default function App() {
               <>
                 <section>
                   <h3>{t("tools")}</h3>
-                  {(["ffmpeg", "ffprobe", "encoder"] as const).map((k) => (
+                  {(["ffmpeg", "ffprobe", "encoder", "aac", "subtitles"] as const).map((k) => (
                     <div className="tool-row" key={k}>
-                      <span>{k === "encoder" ? "H.264 (libx264)" : k}</span>
+                      <span>{k === "encoder" ? "H.264 (libx264)" : k === "aac" ? "AAC" : k === "subtitles" ? "Subtitles (libass)" : k}</span>
                       <span className={tools?.[k] ? "good" : "warn"}>
                         {tools?.[k] ? t("ready") : t("missing")}
                       </span>
                     </div>
                   ))}
+                  {!engineReady && <button className="primary full" onClick={install}><Download size={16}/>{t("installEngine")}</button>}
                   <button className="secondary full" onClick={refresh}>
                     {t("refresh")}
                   </button>
-                  <small>{t("unavailable")}</small>
+                  <small>{engineReady ? t("engineReady") : t("engineHint")}</small>
                 </section>
                 <section>
                   <h3>
@@ -1081,7 +1184,10 @@ export default function App() {
           >
             <ChevronRight size={18} />
           </button>
+          <button disabled={!clip} title={t("copy")} aria-label={t("copy")} onClick={() => { if (clip) { setClipboard(clip); setStatus(t("copied")); } }}><Copy size={17}/></button>
+          <button disabled={!clipboard} title={t("paste")} aria-label={t("paste")} onClick={paste}><ClipboardPaste size={17}/></button>
           <div className="toolbar-spacer" />
+          <label className="timeline-zoom">{t("zoom")} <input type="range" min={1} max={4} step={.25} value={zoom} onChange={e => setZoom(Number(e.target.value))}/></label>
           <span>{clock(duration)}</span>
         </div>
         <div className="timeline-body">
@@ -1105,7 +1211,8 @@ export default function App() {
               className="tracks"
               style={{
                 minWidth:
-                  Math.max(600, Math.min(12000, (duration / 1000) * 65)) + "px",
+                  Math.max(600, Math.min(12000, (duration / 1000) * 65 * zoom)) + "px",
+                width: zoom * 100 + "%",
               }}
             >
               <div
@@ -1201,7 +1308,7 @@ export default function App() {
         <div className="busy-overlay" role="status" aria-live="polite">
           <div>
             <LoaderCircle className="spinner" size={32} />
-            <strong>{t("processing")}</strong>
+            <strong>{t(installing ? "installing" : "processing")}</strong>
             <small>{t("local")}</small>
           </div>
         </div>
