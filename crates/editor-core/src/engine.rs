@@ -33,8 +33,14 @@ fn ffmpeg_graph(project: &Project, burn: bool) -> Result<String> {
     for (i, c) in project.clips.iter().enumerate() {
         let d = sec(c.duration_ms);
         let media = project.source(c)?;
+        let color = match c.effect {
+            model::Effect::None => "",
+            model::Effect::Monochrome => ",eq=saturation=0",
+            model::Effect::Vivid => ",eq=saturation=1.25:contrast=1.06",
+            model::Effect::Warm => ",eq=gamma_r=1.08:gamma_b=0.94",
+        };
         // Normalize time base, frame size, sample aspect ratio, audio layout and duration.
-        filters.push(format!("[{i}:V:0]setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={},format=yuv420p,tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS[v{i}]",project.fps));
+        filters.push(format!("[{i}:V:0]setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={},format=yuv420p{color},tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS[v{i}]",project.fps));
         if media.has_audio {
             filters.push(format!("[{i}:a:0]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={:.4},apad,atrim=duration={d},asetpts=PTS-STARTPTS[a{i}]",c.volume));
         } else {
@@ -339,6 +345,7 @@ mod tests {
                 start_ms: 0,
                 duration_ms: 1000,
                 volume: 1.0,
+                effect: Default::default(),
                 captions: vec![],
             }],
             ratio: "9:16".into(),
@@ -348,5 +355,14 @@ mod tests {
         assert!(f.contains("scale=1080:1920"));
         assert!(f.contains("anullsrc"));
         assert!(f.contains("concat=n=1"));
+        let mut edited = p;
+        for (effect, filter) in [
+            (model::Effect::Monochrome, "eq=saturation=0"),
+            (model::Effect::Vivid, "eq=saturation=1.25:contrast=1.06"),
+            (model::Effect::Warm, "eq=gamma_r=1.08:gamma_b=0.94"),
+        ] {
+            edited.clips[0].effect = effect;
+            assert!(ffmpeg_graph(&edited, false).unwrap().contains(filter));
+        }
     }
 }
