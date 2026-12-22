@@ -29,7 +29,7 @@ exe_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Content
 [[ "$exe_name" != */* && -n "$exe_name" ]] || exit 1
 exe="$app/Contents/MacOS/$exe_name"
 [[ -x "$exe" ]] || { echo "Missing executable permission: $exe" >&2; exit 1; }
-lipo -verify_arch "$arch" "$exe"
+lipo "$exe" -verify_arch "$arch"
 file "$exe"
 codesign --verify --deep --strict --verbose=2 "$app"
 codesign -d --verbose=4 "$app" 2>&1

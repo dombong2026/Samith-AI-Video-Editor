@@ -26,7 +26,10 @@ exe_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Content
 [[ "$exe_name" != */* && -n "$exe_name" ]] || exit 1
 exe="$app/Contents/MacOS/$exe_name"
 [[ -x "$exe" ]] || { echo "Source DMG executable is missing or not executable" >&2; exit 1; }
-lipo -verify_arch "$arch" "$exe"
+lipo "$exe" -verify_arch "$arch"
+echo "Original app signature diagnostics:"
+codesign -d --verbose=4 "$app" 2>&1 || true
+codesign --verify --deep --strict --verbose=2 "$app" || echo "Original signature failed strict verification"
 # Sign the bundle in its staging directory; this is an ad-hoc developer
 # signature, not an Apple Developer ID signature or notarization.
 codesign --force --sign - --timestamp=none "$app"
