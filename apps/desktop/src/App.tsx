@@ -7,6 +7,7 @@ import {
   Upload,
   Scissors,
   Trash2,
+  Copy,
   Undo2,
   Redo2,
   Play,
@@ -48,6 +49,7 @@ import {
   trimClip,
   splitAt,
   moveClip,
+  duplicateClip,
   removeSilence,
   splitScenes,
   parseSrt,
@@ -513,6 +515,19 @@ export default function App() {
         </button>
         <button title={t("redo")} disabled={!future.length} onClick={redo}>
           <Redo2 size={17} />
+        </button>
+        <button
+          disabled={!clip}
+          onClick={() => {
+            if (!clip) return;
+            const next = duplicateClip(project, clip.id);
+            const copy = next.clips[project.clips.indexOf(clip) + 1];
+            commit(next, copy.id);
+            setHead(clipOffset(next, copy.id));
+          }}
+        >
+          <Copy size={16} />
+          {language === "km" ? "ចម្លងឃ្លីប" : "Duplicate clip"}
         </button>
         <div className="toolbar-spacer" />
         <span className="toolbar-label">{t("size")}</span>
