@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-26, macos-15-intel]
+        os: [windows-latest, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +46,9 @@ jobs:
           shopt -s nullglob
           dmgs=(apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg)
           test "${#dmgs[@]}" -eq 1
-          bash scripts/verify-macos-dmg.sh "${dmgs[0]}" "$(uname -m)" preview
+          expected_arch=arm64
+          if [[ "${{ matrix.os }}" == "macos-15-intel" ]]; then expected_arch=x86_64; fi
+          bash scripts/verify-macos-dmg.sh "${dmgs[0]}" "$expected_arch" preview
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
