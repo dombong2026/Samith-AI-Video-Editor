@@ -10,11 +10,40 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{"label":"main","title":"Samith AI Video Editor","width":1440,"height":900,"minWidth":1040,"minHeight":700,"resizable":true}],
+    "windows": [
+      {
+        "label": "main",
+        "title": "Samith AI Video Editor",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1040,
+        "minHeight": 700,
+        "resizable": true
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost blob: data:; media-src 'self' asset: http://asset.localhost blob:; connect-src ipc: http://ipc.localhost",
-      "assetProtocol": {"enable":true,"scope":[]}
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      }
     }
   },
-  "bundle": {"active":true,"targets":"all","icon":["icons/32x32.png","icons/128x128.png","icons/128x128@2x.png","icons/icon.icns","icons/icon.ico"],"category":"Video","shortDescription":"Offline-first AI video editor","longDescription":"Edit video and generate subtitles locally without paid APIs."}
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Video",
+    "shortDescription": "Offline-first AI video editor",
+    "longDescription": "Edit video and generate subtitles locally without paid APIs.",
+    "macOS": {
+      "signingIdentity": "-"
+    }
+  }
 }
