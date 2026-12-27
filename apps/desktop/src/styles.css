@@ -918,3 +918,10 @@ button { user-select: none; transition: background .12s, border-color .12s; }
   .workspace { min-height: 220px; }
   .engine-card { padding: 7px; }
 }
+.sfx-library { padding: 8px 12px; display: grid; gap: 6px; max-height: min(240px, 42%); overflow: auto; flex: none; }
+.sfx-library h3 { font-size: 13px; margin: 0; }
+.sfx-library small { line-height: 1.45; }
+.sfx-item { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.sfx-item > button:first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfx-item label { display: flex; align-items: center; gap: 4px; font-size: 11px; }
+.sfx-item input { width: 65px; }

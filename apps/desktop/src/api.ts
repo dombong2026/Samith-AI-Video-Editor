@@ -1,6 +1,6 @@
 import { invoke, convertFileSrc, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { Clip, Interval, Media, Project } from "./model";
+import type { Clip, Interval, Media, Project, SoundEffect } from "./model";
 const mediaExtensions = [
   "mp4",
   "mov",
@@ -98,3 +98,28 @@ export const transcribe = (
   language: string,
   whisper: string | null,
 ) => invoke<string>("transcribe", { media, clip, model, language, whisper });
+
+export async function chooseSfx(id: string, startMs: number): Promise<SoundEffect | null> {
+  const path = await open({ multiple: false, filters: [{name: "WAV", extensions: ["wav"]}] });
+  return typeof path === "string" ? invoke<SoundEffect>("import_sfx", {path, id, startMs}) : null;
+}
+export async function downloadSfx(key: string, url: string, id: string, startMs: number): Promise<SoundEffect> {
+  // Fetch only explicit, user-selected catalog assets. Never upload project data.
+  if (!["whip", "whoosh", "mouse-click"].includes(key) ||
+      url !== `https://remotion.media/${key}.wav`) throw new Error("Unknown catalog sound");
+  const response = await fetch(url, { credentials: "omit", redirect: "error", signal: AbortSignal.timeout(20000) });
+  if (!response.ok || !response.body) throw new Error("Catalog sound unavailable");
+  const reader = response.body.getReader();
+  const bytes: number[] = [];
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (bytes.length + value.length > 1024 * 1024) throw new Error("Catalog sound exceeds size limit");
+      for (const byte of value) bytes.push(byte);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return invoke<SoundEffect>("cache_sfx", {key, id, startMs, bytes});
+}

@@ -1,4 +1,4 @@
-use crate::model::{Media, Result};
+use crate::model::{Media, Result, SoundEffect};
 use serde_json::Value;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -23,6 +23,15 @@ pub fn local_file(path: &str, extensions: &[&str]) -> Result<PathBuf> {
     if p.to_string_lossy().starts_with(r"\\?\UNC\") || p.to_string_lossy().starts_with(r"\\.\") {
         return Err("Network or device paths are not supported".into());
     }
+    #[cfg(windows)]
+    let p = {
+        let text = p.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            if rest.as_bytes().get(1) == Some(&b':') {
+                PathBuf::from(rest)
+            } else { p.clone() }
+        } else { p.clone() }
+    };
     if !extensions.is_empty()
         && !p
             .extension()
@@ -207,4 +216,28 @@ pub fn write_atomic(destination: &Path, bytes: &[u8]) -> Result<()> {
     temp.as_file().sync_all().map_err(|e| e.to_string())?;
     temp.persist(destination).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Probe a local WAV effect; no remote protocols or arbitrary demuxer selection.
+pub fn probe_sfx(path: &str, id: String, start_ms: u64, volume: f64) -> Result<SoundEffect> {
+    let file = local_file(path, &["wav"])?;
+    if fs::metadata(&file).map_err(|e| e.to_string())?.len() > 16 * 1024 * 1024 {
+        return Err("Sound effect exceeds 16 MB".into());
+    }
+    let mut cmd = command(executable("ffprobe"));
+    cmd.args(["-v", "error", "-protocol_whitelist", "file,pipe", "-f", "wav",
+        "-show_format", "-show_streams", "-of", "json"]).arg(&file);
+    let out = execute(cmd, "Sound effect probe")?;
+    let json: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    if !json["streams"].as_array().is_some_and(|s| s.iter().any(|v| v["codec_type"] == "audio")) {
+        return Err("WAV contains no audio".into());
+    }
+    let duration = json["format"]["duration"].as_str()
+        .and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.001 && *v <= 60.0)
+        .ok_or("Sound effect duration must be between 1 ms and 60 seconds")?;
+    Ok(SoundEffect {
+        id, path: file.to_str().ok_or("Non-Unicode sound path")?.into(),
+        name: file.file_name().ok_or("Missing sound filename")?.to_string_lossy().into_owned(),
+        start_ms, duration_ms: (duration * 1000.0).round() as u64, volume,
+    })
 }

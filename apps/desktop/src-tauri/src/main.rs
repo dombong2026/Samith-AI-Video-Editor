@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use samith_editor_core::{
     engine, media,
-    model::{self, Clip, Interval, Media, Project, Result},
+    model::{self, Clip, Interval, Media, Project, Result, SoundEffect},
 };
 use serde::Serialize;
 use std::{fs, path::Path};
@@ -40,6 +40,11 @@ async fn load_project(app: AppHandle, path: String) -> Result<Project> {
         for m in &mut p.media {
             *m = media::probe(&m.path, m.id.clone())?;
         }
+        for effect in &mut p.sound_effects {
+            let name = effect.name.clone();
+            *effect = media::probe_sfx(&effect.path, effect.id.clone(), effect.start_ms, effect.volume)?;
+            effect.name = name;
+        }
         p.validate()?;
         Ok(p)
     })
@@ -47,7 +52,40 @@ async fn load_project(app: AppHandle, path: String) -> Result<Project> {
     for m in &p.media {
         allow_source(&app, &m.path)?;
     }
+    for effect in &p.sound_effects {
+        allow_source(&app, &effect.path)?;
+    }
     Ok(p)
+}
+#[tauri::command]
+async fn import_sfx(app: AppHandle, path: String, id: String, start_ms: u64) -> Result<SoundEffect> {
+    let effect = background(move || media::probe_sfx(&path, id, start_ms, 0.5)).await?;
+    allow_source(&app, &effect.path)?;
+    Ok(effect)
+}
+#[tauri::command]
+async fn cache_sfx(app: AppHandle, key: String, id: String, start_ms: u64, bytes: Vec<u8>) -> Result<SoundEffect> {
+    // Only the reviewed catalog IDs can be cached through this command.
+    if !["whip", "whoosh", "mouse-click"].contains(&key.as_str())
+        || id.len() != 36 || !id.bytes().all(|x| x.is_ascii_hexdigit() || x == b'-')
+        || bytes.len() > 1024 * 1024 || bytes.len() < 12
+        || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE"
+    {
+        return Err("Invalid catalog WAV".into());
+    }
+    let directory = app.path().app_data_dir().map_err(|e| e.to_string())?.join("sfx");
+    let effect = background(move || {
+        fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+        let path = directory.join(format!("{key}-{id}.wav"));
+        media::write_atomic(&path, &bytes)?;
+        let result = media::probe_sfx(path.to_str().ok_or("Non-Unicode sound path")?, id, start_ms, 0.5);
+        match result {
+            Ok(mut effect) => { effect.name = key; Ok(effect) }
+            Err(e) => { let _ = fs::remove_file(path); Err(e) }
+        }
+    }).await?;
+    allow_source(&app, &effect.path)?;
+    Ok(effect)
 }
 #[tauri::command]
 async fn save_project(path: String, project: Project) -> Result<()> {
@@ -174,6 +212,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             import_media,
+            import_sfx,
+            cache_sfx,
             load_project,
             save_project,
             export_video,

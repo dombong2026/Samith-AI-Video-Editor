@@ -85,6 +85,7 @@ fn real_media_pipeline() {
         name: "Pipeline smoke test".into(),
         media: vec![m1, m2],
         clips: vec![c1, c2],
+        sound_effects: vec![],
         ratio: "9:16".into(),
         fps: 30,
     };
@@ -95,6 +96,26 @@ fn real_media_pipeline() {
     assert!(result.has_audio);
     assert!((1900..=2100).contains(&result.duration_ms));
     assert!(engine::export(p.clone(), first.to_str().unwrap().into(), false).is_err());
+    // Generate a synthetic test tone (not a third-party asset) and mix it at 500ms.
+    let wav = work.path().join("effect.wav");
+    let mut cmd = media::ffmpeg();
+    cmd.args(["-y", "-v", "error", "-f", "lavfi", "-i",
+        "sine=frequency=1000:duration=0.25", "-c:a", "pcm_s16le"]).arg(&wav);
+    media::execute(cmd, "test effect").unwrap();
+    let mut mixed = p.clone();
+    mixed.sound_effects.push(media::probe_sfx(wav.to_str().unwrap(), "sfx".into(), 500, 0.5).unwrap());
+    let mixed_dest = work.path().join("mixed.mp4");
+    engine::export(mixed, mixed_dest.to_str().unwrap().into(), false).unwrap();
+    let mixed_result = media::probe(mixed_dest.to_str().unwrap(), "mixed".into()).unwrap();
+    assert!((1900..=2100).contains(&mixed_result.duration_ms));
+    let mut cmd = media::ffmpeg();
+    cmd.args(["-v", "info", "-ss", "0.5", "-t", "0.25", "-i"]).arg(&mixed_dest)
+        .args(["-vn", "-af", "volumedetect", "-f", "null", "-"]);
+    let output = media::execute(cmd, "check mixed sound").unwrap();
+    let log = String::from_utf8_lossy(&output.stderr);
+    let peak = log.lines().find_map(|line| line.split_once("max_volume: ")
+        .and_then(|(_, value)| value.split_whitespace().next()?.parse::<f64>().ok())).unwrap();
+    assert!(peak > -50.0, "expected audible SFX, got {peak} dB");
     let proxy = engine::proxy(&p.media[1], work.path()).unwrap();
     assert!(proxy.is_file());
     // libass is optional; check burning when supported by the locally installed FFmpeg.
