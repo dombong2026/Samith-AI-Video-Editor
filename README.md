@@ -63,3 +63,7 @@ Build outputs appear under `apps/desktop/src-tauri/target/release/bundle/`. Wind
 See [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), [AI models](docs/AI-MODELS.md), [testing](docs/TESTING.md) and [licensing](docs/LICENSING.md).
 
 No accounts, cloud server, AI subscription or telemetry are required. Original media paths are saved into portable JSON (the source videos must remain available); preview proxies are stored in the OS app cache. Never upload private project files to GitHub.
+
+### Remotion Edition — Phase 1 (review candidate)
+
+The editor includes an optional Remotion timeline preview and CC0 sound-effects catalog, with local WAV imports and FFmpeg MP4 audio mixing. See [the Phase 1 guide and licensing/release gates](docs/REMOTION-PHASE-1.md). Existing local tools and editing features are retained.

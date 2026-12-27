@@ -12,7 +12,7 @@
   "app": {
     "windows": [{"label":"main","title":"Samith AI Video Editor","width":1440,"height":900,"minWidth":1040,"minHeight":700,"resizable":true}],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost blob: data:; media-src 'self' asset: http://asset.localhost blob:; connect-src ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost https://asset.localhost blob: data:; media-src 'self' asset: http://asset.localhost https://asset.localhost blob:; connect-src ipc: http://ipc.localhost https://ipc.localhost https://remotion.media asset: http://asset.localhost https://asset.localhost",
       "assetProtocol": {"enable":true,"scope":[]}
     }
   },

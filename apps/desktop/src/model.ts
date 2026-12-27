@@ -24,11 +24,13 @@ export type Clip = {
   captions: Caption[];
 };
 export type Ratio = "16:9" | "9:16" | "1:1" | "4:5" | "19:6";
+export type SoundEffect = { id: string; path: string; name: string; startMs: number; durationMs: number; volume: number };
 export type Project = {
   schemaVersion: 1;
   name: string;
   media: Media[];
   clips: Clip[];
+  soundEffects?: SoundEffect[];
   ratio: Ratio;
   fps: 24 | 30 | 60;
 };

@@ -51,9 +51,24 @@ fn ffmpeg_graph(project: &Project, burn: bool) -> Result<String> {
         joined.push_str(&format!("[v{i}][a{i}]"));
     }
     filters.push(format!(
-        "{joined}concat=n={}:v=1:a=1[vcat][aout]",
+        "{joined}concat=n={}:v=1:a=1[vcat][abase]",
         project.clips.len()
     ));
+    let total: u64 = project.clips.iter().map(|c| c.duration_ms).sum();
+    let mut mixed = String::from("[abase]");
+    let mut count = 1;
+    for (i, effect) in project.sound_effects.iter().filter(|s| s.start_ms < total).enumerate() {
+        let input = project.clips.len() + i;
+        let d = sec(effect.duration_ms.min(total - effect.start_ms));
+        filters.push(format!("[{input}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration={d},asetpts=PTS-STARTPTS,volume={:.4},adelay={}:all=1[sfx{i}]", effect.volume, effect.start_ms));
+        mixed.push_str(&format!("[sfx{i}]"));
+        count += 1;
+    }
+    if count > 1 {
+        filters.push(format!("{mixed}amix=inputs={count}:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true[aout]"));
+    } else {
+        filters.push("[abase]anull[aout]".into());
+    }
     if burn {
         filters.push("[vcat]subtitles=captions.srt:force_style='FontName=Arial,FontSize=18,Outline=2,Alignment=2,MarginV=20'[vout]".into());
     } else {
@@ -73,8 +88,14 @@ pub fn export(project: Project, path: String, burn_captions: bool) -> Result<()>
     let dest = output_path(&path, "mp4")?;
     for media in &project.media {
         let file = local_file(&media.path, VIDEO_EXTENSIONS)?;
-        if file == dest || dest.canonicalize().ok().as_ref() == Some(&file) {
+        if file == dest || dest.canonicalize().ok().is_some_and(|d| file.canonicalize().ok().as_ref() == Some(&d)) {
             return Err("Export cannot overwrite source media".into());
+        }
+    }
+    for effect in &project.sound_effects {
+        let file = local_file(&effect.path, &["wav"])?;
+        if file == dest || dest.canonicalize().ok().is_some_and(|d| file.canonicalize().ok().as_ref() == Some(&d)) {
+            return Err("Export cannot overwrite sound effects".into());
         }
     }
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -89,6 +110,14 @@ pub fn export(project: Project, path: String, burn_captions: bool) -> Result<()>
         .args(["-y", "-v", "error", "-filter_complex_threads", "2"]);
     for clip in &project.clips {
         input(&mut cmd, project.source(clip)?, clip)?;
+    }
+    let total: u64 = project.clips.iter().map(|c| c.duration_ms).sum();
+    for effect in project.sound_effects.iter().filter(|s| s.start_ms < total) {
+        let actual = media::probe_sfx(&effect.path, effect.id.clone(), effect.start_ms, effect.volume)?;
+        if actual.duration_ms != effect.duration_ms {
+            return Err("Sound effect changed since import; re-import it".into());
+        }
+        cmd.args(["-protocol_whitelist", "file,pipe", "-f", "wav", "-i"]).arg(actual.path);
     }
     cmd.args([
         "-filter_complex",
@@ -348,6 +377,7 @@ mod tests {
                 effect: Default::default(),
                 captions: vec![],
             }],
+            sound_effects: vec![],
             ratio: "9:16".into(),
             fps: 30,
         };

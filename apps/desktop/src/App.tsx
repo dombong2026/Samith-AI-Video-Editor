@@ -34,6 +34,8 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import * as api from "./api";
+import { RemotionPreview } from "./RemotionPreview";
+import { sfxCatalog } from "./sfxCatalog";
 import { en, km, type Key } from "./i18n";
 import {
   type Project,
@@ -92,6 +94,7 @@ export default function App() {
   const engineReady = !!tools && Object.values(tools).every(Boolean);
   const [proxies, setProxies] = useState<Record<string, string>>({}),
     [previewError, setPreviewError] = useState(false);
+  const [remotionPreview, setRemotionPreview] = useState(false);
   const [burn, setBurn] = useState(true),
     [model, setModel] = useState(""),
     [whisper, setWhisper] = useState<string | null>(null),
@@ -135,7 +138,7 @@ export default function App() {
   }, [clip?.id, clip?.startMs, clip?.durationMs]);
   useEffect(() => {
     setPreviewError(false);
-  }, [source, active?.clip.id]);
+  }, [source, active?.clip.id, remotionPreview]);
   useEffect(() => {
     const v = video.current;
     if (!v) return;
@@ -144,7 +147,7 @@ export default function App() {
     if (playing) {
       void v.play().catch(() => { if (video.current === v) setPlaying(false); });
     } else v.pause();
-  }, [playing, active?.clip.id, active?.clip.volume, source, muted]);
+  }, [playing, active?.clip.id, active?.clip.volume, source, muted, remotionPreview]);
   useEffect(() => {
     const v = video.current;
     if (!playing && v && active && v.readyState >= 1) {
@@ -231,6 +234,7 @@ export default function App() {
     setPlaying(false);
     setProxies({});
     setClipboard(null);
+    setRemotionPreview(!!p.soundEffects?.length);
     setError("");
     setAnalysis(null);
   }
@@ -271,14 +275,21 @@ export default function App() {
       }
       const paths = await api.chooseMedia();
       if (!paths.length) return;
-      const imported = [];
+      const imported: Project["media"] = [];
       const failed: string[] = [];
       for (const p of paths) {
         if (project.media.some((m) => m.path === p)) continue;
         try {
-          imported.push(await api.importMedia(p, newId()));
+          const item = await api.importMedia(p, newId());
+          if ([...project.media, ...imported].some(m => m.path === item.path)) continue;
+          if (project.clips.length + imported.length >= 200 || project.media.length + imported.length >= 500 ||
+              duration + imported.reduce((n, m) => n + m.durationMs, 0) + item.durationMs > 86400000) {
+            failed.push(t("importLimit"));
+            continue;
+          }
+          imported.push(item);
         } catch (e) {
-          failed.push(errorText(e));
+          failed.push(p + ": " + errorText(e));
         }
       }
       if (imported.length) {
@@ -294,6 +305,19 @@ export default function App() {
         setHead(duration);
       }
       if (failed.length) setError(failed.join("\n"));
+    });
+  const addSound = (catalog?: typeof sfxCatalog[number]) =>
+    void run(async () => {
+      if (!duration || head >= duration || (project.soundEffects?.length ?? 0) >= 32) return;
+      const checked = await api.checkTools();
+      setTools(checked);
+      if (!checked.ffprobe) { setPanel("settings"); throw new Error(t("importNeedsEngine")); }
+      const effect = catalog
+        ? await api.downloadSfx(catalog.key, catalog.url, newId(), head)
+        : await api.chooseSfx(newId(), head);
+      if (!effect) return;
+      commit({...project, soundEffects: [...(project.soundEffects ?? []), effect]});
+      setRemotionPreview(true);
     });
   function focus(id: string) {
     setPlaying(false);
@@ -462,6 +486,7 @@ export default function App() {
       if (!activeMedia) return;
       const result = await api.createProxy(activeMedia);
       setProxies((v) => ({ ...v, [activeMedia.id]: result }));
+      setPreviewError(false);
       setStatus(t("finished"));
     });
   const generate = () =>
@@ -674,6 +699,33 @@ export default function App() {
               <p>{t("importHint")}</p>
             </div>
           )}
+          <section className="sfx-library">
+            <h3>{t("soundEffects")}</h3>
+            <small>{t("sfxHelp")}</small>
+            {sfxCatalog.map(sound => (
+              <button key={sound.key} className="secondary full"
+                disabled={!duration || head >= duration || (project.soundEffects?.length ?? 0) >= 32}
+                onClick={() => addSound(sound)}>
+                <Plus size={14}/> {language === "km" ? sound.km : sound.label} · CC0
+              </button>
+            ))}
+            <button className="secondary full" disabled={!duration || head >= duration || (project.soundEffects?.length ?? 0) >= 32} onClick={() => addSound()}>
+              {t("importSound")}
+            </button>
+            {!!project.soundEffects?.length && !remotionPreview && <small>{t("sfxNativeHint")}</small>}
+            {(project.soundEffects ?? []).map(sound => (
+              <div className="sfx-item" key={sound.id}>
+                <button className="secondary" onClick={() => seek(sound.startMs)} title={sound.name}>
+                  {sound.name} · {clock(sound.startMs).slice(3)}
+                </button>
+                <label>{t("volume")} <input aria-label={t("volume")} type="range" min={0} max={1}
+                  step={0.05} value={sound.volume} onChange={e => commit({...project,
+                    soundEffects: project.soundEffects?.map(s => s.id === sound.id ? {...s, volume: Number(e.target.value)} : s)})}/></label>
+                <button className="icon-btn" aria-label={t("remove")} onClick={() => commit({...project,
+                  soundEffects: project.soundEffects?.filter(s => s.id !== sound.id)})}><Trash2 size={14}/></button>
+              </div>
+            ))}
+          </section>
           <div className="panel-footer">
             <span
               className={tools?.ffmpeg && tools?.ffprobe ? "dot green" : "dot"}
@@ -693,9 +745,13 @@ export default function App() {
               <Monitor size={16} />
               {t("preview")}
             </h2>
-            <span>
-              {dimensions.width} × {dimensions.height}
-            </span>
+            <button className="secondary" onClick={() => {
+              setPlaying(false);
+              setRemotionPreview(v => !v);
+            }} aria-pressed={remotionPreview} title={t("switchPreview")}>
+              {remotionPreview ? "Remotion" : t("nativePreview")}
+            </button>
+            <span>{dimensions.width} × {dimensions.height}</span>
           </div>
           <div className="preview-area">
             <div
@@ -705,7 +761,13 @@ export default function App() {
                 width: `min(100%, ${(100 * dimensions.width) / dimensions.height}cqh)`,
               }}
             >
-              {source && active && api.native ? (
+              {source && active && api.native && remotionPreview ? (
+                <RemotionPreview project={project} proxies={proxies} head={head}
+                  playing={playing} muted={muted} onHead={ms => {
+                    setHead(ms); setSelected(locate(project, ms)?.clip.id ?? null);
+                  }} onEnd={() => {setPlaying(false); setHead(duration);}}
+                  onError={() => {setPlaying(false); setPreviewError(true);}} />
+              ) : source && active && api.native ? (
                 <video
                   key={active.clip.id + source}
                   ref={video}
@@ -745,6 +807,9 @@ export default function App() {
                   <AlertTriangle size={24} />
                   <p>{t("previewError")}</p>
                   <button onClick={proxy}>{t("proxy")}</button>
+                  {remotionPreview && <button onClick={() => {
+                    setPlaying(false); setRemotionPreview(false);
+                  }}>{t("nativePreview")}</button>}
                 </div>
               )}
               {!!activeCaptions.length && (

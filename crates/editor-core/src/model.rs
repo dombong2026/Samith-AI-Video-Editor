@@ -44,11 +44,23 @@ pub struct Clip {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SoundEffect {
+    pub id: String,
+    pub path: String,
+    pub name: String,
+    pub start_ms: u64,
+    pub duration_ms: u64,
+    pub volume: f64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Project {
     pub schema_version: u32,
     pub name: String,
     pub media: Vec<Media>,
     pub clips: Vec<Clip>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sound_effects: Vec<SoundEffect>,
     pub ratio: String,
     pub fps: u32,
 }
@@ -133,6 +145,15 @@ impl Project {
                 .checked_add(c.duration_ms)
                 .ok_or("Timeline overflow")?;
         }
+        let mut effect_ids = HashSet::new();
+        if self.sound_effects.len() > 32 || self.sound_effects.iter().any(|s| {
+            s.id.is_empty() || !effect_ids.insert(&s.id) || s.path.is_empty()
+                || s.name.len() > 400 || s.start_ms >= 86_400_000
+                || s.duration_ms == 0 || s.duration_ms > 60_000
+                || !s.volume.is_finite() || !(0.0..=1.0).contains(&s.volume)
+        }) {
+            return Err("Invalid sound effect metadata".into());
+        }
         if total > 86_400_000 {
             return Err("Timeline exceeds 24 hours".into());
         }
@@ -195,5 +216,13 @@ mod effect_tests {
         edited.effect = Effect::Warm;
         let encoded = serde_json::to_string(&edited).unwrap();
         assert!(encoded.contains(r#""effect":"warm""#));
+    }
+
+    #[test]
+    fn legacy_schema_without_effects_is_supported() {
+        let p: Project = serde_json::from_str(r#"{"schemaVersion":1,"name":"legacy","media":[],"clips":[],"ratio":"16:9","fps":30}"#).unwrap();
+        p.validate().unwrap();
+        assert!(p.sound_effects.is_empty());
+        assert!(!serde_json::to_string(&p).unwrap().contains("soundEffects"));
     }
 }

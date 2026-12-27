@@ -1,4 +1,12 @@
 export const en = {
+  nativePreview: "Native preview",
+  switchPreview: "Switch between native and Remotion preview",
+  soundEffects: "Sound effects",
+  sfxHelp: "Add at the playhead. Catalog downloads are optional; WAV files stay local.",
+  importSound: "Import local WAV",
+  sfxNativeHint: "Switch to Remotion preview to hear the sound effects. MP4 export includes them.",
+  importLimit: "Project media, clip, or 24-hour duration limit reached.",
+
   new: "New",
   open: "Open",
   save: "Save",
@@ -134,6 +142,14 @@ export const en = {
 } as const;
 export type Key = keyof typeof en;
 export const km: Record<Key, string> = {
+  nativePreview: "មើលជាមុនតាមប្រព័ន្ធ",
+  switchPreview: "ប្ដូររវាងការមើលជាមុនតាមប្រព័ន្ធ និង Remotion",
+  soundEffects: "បែបផែនសំឡេង",
+  sfxHelp: "បន្ថែមនៅទីតាំងចាក់វីដេអូ។ ការទាញយកសំឡេងជាជម្រើស ហើយឯកសារ WAV រក្សាទុកក្នុងកុំព្យូទ័រ។",
+  importSound: "នាំចូល WAV ពីកុំព្យូទ័រ",
+  sfxNativeHint: "ប្ដូរទៅ Remotion ដើម្បីស្ដាប់បែបផែនសំឡេង។ ឯកសារ MP4 មានបែបផែនសំឡេងទាំងនេះ។",
+  importLimit: "បានដល់កម្រិតចំនួនឯកសារ ឃ្លីប ឬរយៈពេល ២៤ ម៉ោង។",
+
   new: "ថ្មី",
   open: "បើក",
   save: "រក្សាទុក",
